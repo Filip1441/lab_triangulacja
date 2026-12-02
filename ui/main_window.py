@@ -233,8 +233,10 @@ class MainWindow(QMainWindow):
         right_column.addWidget(self.spot_info_group)
         right_column.addWidget(self.camera_display, 1)
         
-        visual_layout.addWidget(self.schematic, 1)
-        visual_layout.addLayout(right_column, 3)
+        self.camera_display.setMaximumHeight(600)   # smaller picture: the schematic needs room to keep its proportions
+        right_column.addStretch(0)
+        visual_layout.addWidget(self.schematic, 3)
+        visual_layout.addLayout(right_column, 2)
         self.left_panel.addLayout(visual_layout)
         
         # Right Panel - Dynamic Stage Views

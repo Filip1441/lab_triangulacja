@@ -28,17 +28,17 @@ def _card_style(col, name, bg, error=False):
     edge = f"2px solid {ERROR}" if error else f"1px solid {EDGE}"
     return (
         f"QFrame#{name}{{background:{bg}; border:{edge}; border-left:5px solid {col}; border-radius:6px;}}"
-        f"QLabel{{background:transparent; color:{TEXT}; font-size:11px;}}"
-        f"QLabel#title{{font-size:12px; font-weight:bold; min-width:132px;}}"
+        f"QLabel{{background:transparent; color:{TEXT}; font-size:10px;}}"
+        f"QLabel#title{{font-size:10px; font-weight:bold; min-width:104px;}}"
         f"QLabel#value{{font-weight:bold; min-width:38px;}}"
         f"QSlider{{background:transparent;}}"
         f"QSlider::groove:horizontal{{height:4px; background:#555a64; border-radius:2px;}}"
         f"QSlider::sub-page:horizontal{{background:{col}; border-radius:2px;}}"
         f"QSlider::handle:horizontal{{background:#f4f6f8; width:12px; height:12px; margin:-4px 0; border-radius:6px; border:none;}}"
-        f"QCheckBox{{background:transparent; color:{TEXT}; font-size:11px; font-weight:normal; spacing:5px;}}"
-        f"QCheckBox::indicator{{width:14px; height:14px; border:1px solid {EDGE}; border-radius:3px; background:#2b2d33;}}"
+        f"QCheckBox{{background:transparent; color:{TEXT}; font-size:10px; font-weight:normal; spacing:4px;}}"
+        f"QCheckBox::indicator{{width:12px; height:12px; border:1px solid {EDGE}; border-radius:3px; background:#2b2d33;}}"
         f"QCheckBox::indicator:checked{{background:{col}; border:1px solid {col};}}"
-        f"QComboBox{{background:#454952; color:{TEXT}; border:1px solid {EDGE}; border-radius:4px; padding:1px 6px; font-size:11px;}}"
+        f"QComboBox{{background:#454952; color:{TEXT}; border:1px solid {EDGE}; border-radius:4px; padding:1px 6px; font-size:10px;}}"
         f"QComboBox QAbstractItemView{{background:#2b2d33; color:{TEXT}; selection-background-color:{col};}}"
     )
 
@@ -179,7 +179,7 @@ class BlockWidget(QFrame):
 
         self.err = QLabel()
         self.err.setWordWrap(True)
-        self.err.setStyleSheet("color:#ffdede; background:#6b2328; border-radius:4px; padding:2px 8px; font-size:11px;")
+        self.err.setStyleSheet("color:#ffdede; background:#6b2328; border-radius:4px; padding:2px 8px; font-size:10px;")
         self.err.hide()
         outer.addWidget(self.err)
 
@@ -485,7 +485,7 @@ class BlockEditor(QWidget):
                 self._fill(w.inner, n["c"], n["id"], "c")
                 if w.d.has_else:
                     el = QLabel("ELSE  (no spot)")
-                    el.setStyleSheet(f"color:{MUTED}; font-weight:bold; font-size:11px; padding:2px 0 0 4px; background:transparent;")
+                    el.setStyleSheet(f"color:{MUTED}; font-weight:bold; font-size:10px; padding:2px 0 0 4px; background:transparent;")
                     w.inner.addWidget(el)
                     self._fill(w.inner, n["e"], n["id"], "e")
             layout.addWidget(DropSlot(self, owner, which, i + 1))
