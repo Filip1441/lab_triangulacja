@@ -174,9 +174,7 @@ class MainWindow(QMainWindow):
         self.lbl_clock.setStyleSheet("color: #9aa0a6; font-size: 12px; padding: 0 8px;")
         nav_layout.addWidget(self.lbl_clock)
         self.btn_save = QPushButton("save")
-        self.btn_save.setObjectName("adminButton")
-        self.btn_save.setFlat(True)
-        self.btn_save.setFixedWidth(54)
+        self.btn_save.setFixedWidth(80)   # default (blue) button style, like the stage buttons
         self.btn_save.setToolTip("Save a snapshot now: plot, camera, screen, last minute of data (CSV), block diagram")
         self.btn_save.clicked.connect(self.manual_save)
         nav_layout.addWidget(self.btn_save)
