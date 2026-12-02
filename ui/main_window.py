@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QPushButton, QStackedWidget, QLabel, QGroupBox, 
     QTableWidget, QTableWidgetItem, QHeaderView,
     QDoubleSpinBox, QSpinBox, QStatusBar, QCheckBox, QTabWidget,
-    QMessageBox, QTextEdit, QComboBox, QFileDialog, QButtonGroup, QApplication
+    QMessageBox, QTextEdit, QComboBox, QFileDialog, QButtonGroup, QApplication, QSizePolicy
 )
 from PySide6.QtGui import QShortcut, QKeySequence, QFont, QAction
 from PySide6.QtCore import Qt, Slot, QTimer
@@ -171,10 +171,12 @@ class MainWindow(QMainWindow):
         nav_layout.addWidget(self.btn_stage4, 1)
         self.lbl_clock = QLabel("")
         self.lbl_clock.setObjectName("clockLabel")
-        self.lbl_clock.setStyleSheet("color: #9aa0a6; font-size: 12px; padding: 0 8px;")
+        self.lbl_clock.setStyleSheet("color: #9aa0a6; font-size: 11px; padding: 0 6px;")
+        self.lbl_clock.setAlignment(Qt.AlignCenter)
+        self.lbl_clock.setFixedWidth(116)   # two lines: date+time, lesson / sync warning; keeps the bar narrow for 1280-wide monitors
         nav_layout.addWidget(self.lbl_clock)
         self.btn_save = QPushButton("save")
-        self.btn_save.setFixedWidth(80)   # default (blue) button style, like the stage buttons
+        self.btn_save.setFixedWidth(64)   # default (blue) button style, like the stage buttons
         self.btn_save.setToolTip("Save a snapshot now: plot, camera, screen, last minute of data (CSV), block diagram")
         self.btn_save.clicked.connect(self.manual_save)
         nav_layout.addWidget(self.btn_save)
@@ -184,6 +186,8 @@ class MainWindow(QMainWindow):
         self.btn_admin.setFixedWidth(54)   # tiny, far right: the stage buttons share all the other width
         self.btn_admin.clicked.connect(self.open_admin)
         nav_layout.addWidget(self.btn_admin)
+        for b in (self.btn_stage0, self.btn_stage1, self.btn_stage2, self.btn_stage3, self.btn_stage4):
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # share the width instead of forcing a wide window
         main_layout.addLayout(nav_layout)
         
         # Content Area (Widescreen 16:9 layout)
@@ -804,14 +808,14 @@ class MainWindow(QMainWindow):
         now = datetime.now()
         text = now.strftime("%a %d.%m %H:%M")
         slot = self.lesson_label()
-        if slot:
-            text += f"  |  lesson {slot}"
         synced = clock_model.ntp_synced()
         if synced is False:
-            text += "  |  clock not synchronized"
-            self.lbl_clock.setStyleSheet("color: #ff8a65; font-size: 12px; padding: 0 8px;")
+            text += "\nclock not synced"
+            color = "#ff8a65"
         else:
-            self.lbl_clock.setStyleSheet("color: #9aa0a6; font-size: 12px; padding: 0 8px;")
+            text += f"\nlesson {slot}" if slot else ""
+            color = "#9aa0a6"
+        self.lbl_clock.setStyleSheet(f"color: {color}; font-size: 11px; padding: 0 6px;")
         self.lbl_clock.setText(text)
 
     def manual_save(self):
