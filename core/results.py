@@ -10,6 +10,7 @@ from datetime import datetime
 import cv2
 
 import config
+from core import clock as clock_model
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +112,26 @@ def plot_image(plot_widget):
         return None
 
 
-def build_package(mw, note: str = "") -> str:
+def _write_last_minute(work, mw, seconds=60.0):
+    """CSV of the spot position/servo angle (and PID values while it ran) for the last minute before the save."""
+    now = time.time()
+    rows = [r for r in list(getattr(mw, "spot_log", [])) if now - r[0] <= seconds]
+    if rows:
+        with open(os.path.join(work, "last_minute_spot.csv"), "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["t_s_ago", "time", "Px_X", "Px_Y", "servo_deg"])
+            for t, x, y, a in rows:
+                w.writerow([f"{t - now:.3f}", datetime.fromtimestamp(t).strftime("%H:%M:%S.%f")[:-3], f"{x:.2f}", f"{y:.2f}", f"{a:.2f}"])
+    rows = [r for r in list(getattr(mw, "pid_log", [])) if now - r[0] <= seconds]
+    if rows:
+        with open(os.path.join(work, "last_minute_pid.csv"), "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["t_s_ago", "time", "actual_px", "target_px", "error_px", "servo_deg"])
+            for t, a, tg, e, ang in rows:
+                w.writerow([f"{t - now:.3f}", datetime.fromtimestamp(t).strftime("%H:%M:%S.%f")[:-3], f"{a:.2f}", f"{tg:.2f}", f"{e:.2f}", f"{ang:.2f}"])
+
+
+def build_package(mw, note: str = "", tag: str = "") -> str:
     """
     Collects everything the student produced (script, console, camera frames, calibration data and plots,
     tracking plot, window screenshot, parameters) into one ZIP. Must run in the GUI thread.
@@ -140,6 +160,11 @@ def build_package(mw, note: str = "") -> str:
         if pix is not None and not pix.isNull():
             pix.save(os.path.join(work, "script_output.png"))
         mw.grab().save(os.path.join(work, "window.png"))
+        try:
+            mw.schematic.grab().save(os.path.join(work, "schematic.png"))
+        except Exception as e:
+            logger.warning(f"Schematic snapshot failed: {e}")
+        _write_last_minute(work, mw)
 
         points = []
         for r in range(mw.table_s1.rowCount()):
@@ -172,6 +197,8 @@ def build_package(mw, note: str = "") -> str:
         params = {
             "created": datetime.now().isoformat(timespec="seconds"),
             "note": note,
+            "lesson_slot": mw.lesson_label() if hasattr(mw, "lesson_label") else "",
+            "clock_synchronized": clock_model.ntp_synced(),
             "base_distance_mm": mw.schematic.base_distance,
             "servo_angle_deg": mw.hardware.get_servo_angle(),
             "servo_hardware_offset_deg": config.SERVO_HARDWARE_OFFSET,
@@ -188,7 +215,7 @@ def build_package(mw, note: str = "") -> str:
         with open(os.path.join(work, "parameters.json"), "w", encoding="utf-8") as f:
             json.dump(params, f, indent=2)
 
-        zip_path = os.path.join(results_dir(), f"{PACKAGE_PREFIX}{stamp}.zip")
+        zip_path = os.path.join(results_dir(), f"{PACKAGE_PREFIX}{stamp}{('_' + tag) if tag else ''}.zip")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
             for name in sorted(os.listdir(work)):
                 z.write(os.path.join(work, name), name)

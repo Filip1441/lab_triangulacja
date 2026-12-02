@@ -11,6 +11,8 @@ Environment=DISPLAY=:0
 Environment=XAUTHORITY=/home/pi_admin/.Xauthority
 # Wait for the kiosk X session (lightdm autologin -> openbox) before starting
 ExecStartPre=/bin/sh -c 'for i in $(seq 1 90); do [ -S /tmp/.X11-unix/X0 ] && [ -f /home/pi_admin/.Xauthority ] && exit 0; sleep 1; done; exit 1'
+# Pick a resolution the connected monitor can show (EDID list, safe fallback, admin choice); never blocks the start
+ExecStartPre=-/usr/bin/python3 -m core.display --auto
 ExecStart=/usr/bin/python3 main.py
 Restart=always
 RestartSec=3
