@@ -188,6 +188,8 @@ class MainWindow(QMainWindow):
         nav_layout.addWidget(self.btn_admin)
         for b in (self.btn_stage0, self.btn_stage1, self.btn_stage2, self.btn_stage3, self.btn_stage4):
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # share the width instead of forcing a wide window
+            if QApplication.primaryScreen().size().width() < 1500:       # small monitors: smaller type so the labels fit
+                b.setStyleSheet("font-size: 12px; padding: 4px 2px;")
         main_layout.addLayout(nav_layout)
         
         # Content Area (Widescreen 16:9 layout)

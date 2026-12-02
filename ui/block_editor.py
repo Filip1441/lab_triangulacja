@@ -65,9 +65,9 @@ class PaletteItem(QLabel):
         self.btype = btype
         self.editor = editor
         col = B.CATEGORY_COLORS[d.category]
-        self.setFixedWidth(120)
+        self.setFixedWidth(104)
         self.setStyleSheet(
-            f"QLabel{{background:{CARD}; color:{TEXT}; font-size:11px; font-weight:bold; padding:3px 8px; "
+            f"QLabel{{background:{CARD}; color:{TEXT}; font-size:10px; font-weight:bold; padding:3px 6px; "
             f"border:1px solid {EDGE}; border-left:5px solid {col}; border-radius:5px;}}"
             f"QLabel:hover{{background:#434752;}}")
         self.setToolTip(d.help)
