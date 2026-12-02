@@ -21,6 +21,9 @@ if grep -q 'video=HDMI-A-[0-9]:' /boot/firmware/cmdline.txt; then
     sed -i -E 's/ ?video=HDMI-A-[0-9]:[^ ]*//g' /boot/firmware/cmdline.txt
 fi
 
+# xrandr is needed by core/display.py (resolution choice)
+command -v xrandr >/dev/null || apt-get install -y x11-xserver-utils
+
 # 2. App service
 install -m 644 lab-triangulacja.service /etc/systemd/system/lab-triangulacja.service
 systemctl daemon-reload
