@@ -174,10 +174,13 @@ class MainWindow(QMainWindow):
         self.btn_stage4.setObjectName("exportTab")
         self.nav_group.addButton(self.btn_stage4, 4)
         nav_layout.addWidget(self.btn_stage4, 1)
-        self.lbl_clock = QLabel("")
+        self.lbl_clock = QPushButton("")
+        self.lbl_clock.setFlat(True)
+        self.lbl_clock.setCursor(Qt.PointingHandCursor)
+        self.lbl_clock.setToolTip("Click to set the date and time (admin password)")
+        self.lbl_clock.clicked.connect(self.set_clock_dialog)
         self.lbl_clock.setObjectName("clockLabel")
         self.lbl_clock.setStyleSheet("color: #9aa0a6; font-size: 11px; padding: 0 6px;")
-        self.lbl_clock.setAlignment(Qt.AlignCenter)
         self.lbl_clock.setFixedWidth(116)   # two lines: date+time, lesson / sync warning; keeps the bar narrow for 1280-wide monitors
         nav_layout.addWidget(self.lbl_clock)
         self.btn_save = QPushButton("save")
@@ -826,6 +829,38 @@ class MainWindow(QMainWindow):
             color = "#9aa0a6"
         self.lbl_clock.setStyleSheet(f"color: {color}; font-size: 11px; padding: 0 6px;")
         self.lbl_clock.setText(text)
+
+    def set_clock_dialog(self):
+        """Click on the clock: pick the current date and time (the Pi has no battery clock and is usually offline)."""
+        if not request_admin_access(self):
+            return
+        from PySide6.QtWidgets import QDialog, QDateTimeEdit
+        from PySide6.QtCore import QDateTime
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Date and time")
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("Set the current date and time:"))
+        edit = QDateTimeEdit(QDateTime.currentDateTime())
+        edit.setDisplayFormat("yyyy-MM-dd HH:mm")
+        edit.setCalendarPopup(True)
+        lay.addWidget(edit)
+        row = QHBoxLayout()
+        ok, cancel = QPushButton("Set"), QPushButton("Cancel")
+        cancel.setObjectName("secondary")
+        ok.clicked.connect(dlg.accept)
+        cancel.clicked.connect(dlg.reject)
+        row.addWidget(ok)
+        row.addWidget(cancel)
+        lay.addLayout(row)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        dt = edit.dateTime().toPython()
+        done, msg = clock_model.set_time(dt)
+        if done:
+            clock_model.save_last_time()
+        else:
+            QMessageBox.warning(self, "Clock", f"Could not set the time: {msg}")
+        self.update_clock()
 
     def manual_save(self):
         """Save button: everything on screen plus the last minute of data, as a package next to the automatic ones."""

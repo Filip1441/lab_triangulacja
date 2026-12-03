@@ -131,6 +131,18 @@ def _write_last_minute(work, mw, seconds=60.0):
                 w.writerow([f"{t - now:.3f}", datetime.fromtimestamp(t).strftime("%H:%M:%S.%f")[:-3], f"{a:.2f}", f"{tg:.2f}", f"{e:.2f}", f"{ang:.2f}"])
 
 
+_session = {"stamp": None, "slot": None}
+
+
+def session_package_name(mw):
+    """One package per app start (and per lesson slot): later packs overwrite the same file instead of piling up."""
+    slot = mw.lesson_label() if hasattr(mw, "lesson_label") else ""
+    if _session["stamp"] is None or slot != _session["slot"]:
+        _session["stamp"] = datetime.now().strftime("%Y%m%d_%H%M%S")
+        _session["slot"] = slot
+    return f"{PACKAGE_PREFIX}{_session['stamp']}{('_' + slot.replace(':', '')) if slot else ''}.zip"
+
+
 def build_package(mw, note: str = "", tag: str = "") -> str:
     """
     Collects everything the student produced (script, console, camera frames, calibration data and plots,
@@ -215,10 +227,12 @@ def build_package(mw, note: str = "", tag: str = "") -> str:
         with open(os.path.join(work, "parameters.json"), "w", encoding="utf-8") as f:
             json.dump(params, f, indent=2)
 
-        zip_path = os.path.join(results_dir(), f"{PACKAGE_PREFIX}{stamp}{('_' + tag) if tag else ''}.zip")
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        zip_path = os.path.join(results_dir(), session_package_name(mw))
+        tmp_zip = zip_path + ".part"
+        with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED) as z:
             for name in sorted(os.listdir(work)):
                 z.write(os.path.join(work, name), name)
+        os.replace(tmp_zip, zip_path)   # atomic: a phone downloading right now never sees a half-written file
         return zip_path
     finally:
         shutil.rmtree(work, ignore_errors=True)

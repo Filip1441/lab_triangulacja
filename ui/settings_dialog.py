@@ -31,7 +31,8 @@ class SettingsDialog(QDialog):
     def __init__(self, main_window):
         super().__init__(main_window)
         self.setWindowTitle("Admin")
-        self.setMinimumWidth(620)
+        self.setMinimumWidth(860)
+        self.resize(900, 720)
 
         self.main_window = main_window
         self.camera_worker = main_window.camera_worker
@@ -53,6 +54,8 @@ class SettingsDialog(QDialog):
         layout.addWidget(title)
 
         self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(False)   # all tabs visible at once
+        self.tabs.setStyleSheet("QTabBar::tab{padding:6px 9px;}")
         self.tabs.addTab(self.build_calibration_tab(), "Calibration")
         self.tabs.addTab(self.build_camera_tab(), "Camera")
         self.tabs.addTab(self.build_tracking_tab(), "Tracking")
@@ -485,6 +488,11 @@ class SettingsDialog(QDialog):
             b = QPushButton(text)
             b.clicked.connect(lambda _=False, t=text, c=cmd: self.confirm_system(t, c))
             lay.addWidget(b)
+        b = QPushButton("Update the program now (download the newest main)")
+        b.clicked.connect(self.update_now)
+        lay.addWidget(b)
+        self.lbl_update = _note("")
+        lay.addWidget(self.lbl_update)
         b = QPushButton("Delete all saved results (reset session)")
         b.setObjectName("secondary")
         b.clicked.connect(self.delete_all_results)
@@ -1048,6 +1056,15 @@ class SettingsDialog(QDialog):
         if QMessageBox.question(self, "Reset settings", "Forget remembered settings and restart the app?") == QMessageBox.Yes:
             self.main_window.settings.reset()
             subprocess.Popen(["sudo", "-n", "systemctl", "restart", "lab-triangulacja"])
+
+    def update_now(self):
+        import os
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deploy", "auto_update.sh")
+        try:
+            p = subprocess.run(["/bin/bash", script], capture_output=True, text=True, timeout=60)
+            self.lbl_update.setText((p.stdout or p.stderr or "no output").strip().splitlines()[-1])
+        except (OSError, subprocess.SubprocessError) as e:
+            self.lbl_update.setText(f"Update failed: {e}")
 
     def confirm_system(self, text, cmd):
         if QMessageBox.question(self, text, f"{text}?") == QMessageBox.Yes:
