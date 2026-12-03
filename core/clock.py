@@ -75,6 +75,8 @@ def set_time(dt):
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
     _sync_cache[0] = 0.0
+    if rc == 0:
+        _trusted[0] = True
     return rc == 0, out or "ok"
 
 
@@ -92,8 +94,16 @@ import os
 LAST_FILE = os.path.expanduser("~/.config/lab_lasttime")
 
 
+_trusted = [False]   # True once the time is known to be right in this run: NTP synced, set by hand, or restored
+
+
 def save_last_time():
-    """Writes the current time; called every few minutes, so a power cut loses little."""
+    """Writes the current time every few minutes, so a power cut loses little. A clock nobody has confirmed is never saved,
+    otherwise a wrong time would be remembered and restored after the next boot."""
+    if ntp_synced():
+        _trusted[0] = True
+    if not _trusted[0]:
+        return
     try:
         os.makedirs(os.path.dirname(LAST_FILE), exist_ok=True)
         with open(LAST_FILE, "w") as f:
@@ -112,4 +122,5 @@ def restore_last_time():
     if ntp_synced() or time.time() >= last:
         return False
     ok, _ = set_time(datetime.fromtimestamp(last))
+    _trusted[0] = _trusted[0] or ok
     return ok
