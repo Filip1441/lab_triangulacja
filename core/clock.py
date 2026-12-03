@@ -85,3 +85,31 @@ def use_network_time():
         return False, str(e)
     _sync_cache[0] = 0.0
     return rc == 0, out or "ok"
+
+
+# ---------- remembered time (the Pi has no battery clock and is usually offline) ----------
+import os
+LAST_FILE = os.path.expanduser("~/.config/lab_lasttime")
+
+
+def save_last_time():
+    """Writes the current time; called every few minutes, so a power cut loses little."""
+    try:
+        os.makedirs(os.path.dirname(LAST_FILE), exist_ok=True)
+        with open(LAST_FILE, "w") as f:
+            f.write(str(int(time.time())))
+    except OSError:
+        pass
+
+
+def restore_last_time():
+    """If the clock is behind the last remembered time (booted offline), move it forward. Returns True when it did."""
+    try:
+        with open(LAST_FILE) as f:
+            last = int(f.read().strip())
+    except (OSError, ValueError):
+        return False
+    if ntp_synced() or time.time() >= last:
+        return False
+    ok, _ = set_time(datetime.fromtimestamp(last))
+    return ok

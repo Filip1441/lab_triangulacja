@@ -557,6 +557,9 @@ class SettingsDialog(QDialog):
         lay.addWidget(self.lbl_clock_now)
         lay.addWidget(_note("The Pi has no battery clock: without a network the time is wrong after power-up. "
                             "It corrects itself over Wi-Fi (NTP); without internet set it by hand."))
+        from core.network_info import get_share_info
+        lay.addWidget(_note(f"Set it from a phone on the same Wi-Fi: open {get_share_info()['url']}clock, type the admin password and tap the button. "
+                            "The app also remembers the time every 5 minutes, so after a power cut it continues from there."))
         row = QHBoxLayout()
         self.edit_clock = QDateTimeEdit(QDateTime.currentDateTime())
         self.edit_clock.setDisplayFormat("yyyy-MM-dd HH:mm")
