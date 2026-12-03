@@ -177,7 +177,7 @@ class MainWindow(QMainWindow):
         self.lbl_clock = QPushButton("")
         self.lbl_clock.setFlat(True)
         self.lbl_clock.setCursor(Qt.PointingHandCursor)
-        self.lbl_clock.setToolTip("Click to set the date and time (admin password)")
+        self.lbl_clock.setToolTip("Click to set the date and time")
         self.lbl_clock.clicked.connect(self.set_clock_dialog)
         self.lbl_clock.setObjectName("clockLabel")
         self.lbl_clock.setStyleSheet("color: #9aa0a6; font-size: 11px; padding: 0 6px;")
@@ -832,8 +832,6 @@ class MainWindow(QMainWindow):
 
     def set_clock_dialog(self):
         """Click on the clock: pick the current date and time (the Pi has no battery clock and is usually offline)."""
-        if not request_admin_access(self):
-            return
         from PySide6.QtWidgets import QDialog, QDateTimeEdit
         from PySide6.QtCore import QDateTime
         dlg = QDialog(self)
