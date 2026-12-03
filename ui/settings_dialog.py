@@ -2,11 +2,11 @@ import math
 import subprocess
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QTabWidget, QWidget, QMessageBox,
-    QComboBox, QDoubleSpinBox, QGroupBox, QPushButton, QCheckBox, QStackedWidget, QSpinBox, QProgressBar, QLineEdit, QTextEdit
+    QComboBox, QDoubleSpinBox, QGroupBox, QPushButton, QCheckBox, QStackedWidget, QSpinBox, QProgressBar, QLineEdit, QTextEdit, QDateTimeEdit
 )
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QDateTime
 import config
 from core.calibration import CalibrationWorker, find_spot, offset_for_spot
 from core.card_measure import measure_card
@@ -16,6 +16,8 @@ from core import results
 from core import profile_scan as ps
 from core import blocks as blocks_model
 from core import wifi
+from core import clock as clock_model
+from core import display as display_model
 
 
 def _note(text):
@@ -29,7 +31,8 @@ class SettingsDialog(QDialog):
     def __init__(self, main_window):
         super().__init__(main_window)
         self.setWindowTitle("Admin")
-        self.setMinimumWidth(620)
+        self.setMinimumWidth(860)
+        self.resize(900, 720)
 
         self.main_window = main_window
         self.camera_worker = main_window.camera_worker
@@ -51,6 +54,8 @@ class SettingsDialog(QDialog):
         layout.addWidget(title)
 
         self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(False)   # all tabs visible at once
+        self.tabs.setStyleSheet("QTabBar::tab{padding:6px 9px;}")
         self.tabs.addTab(self.build_calibration_tab(), "Calibration")
         self.tabs.addTab(self.build_camera_tab(), "Camera")
         self.tabs.addTab(self.build_tracking_tab(), "Tracking")
@@ -59,6 +64,8 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self.build_profile_tab(), "Profile")
         self.tabs.addTab(self.build_system_tab(), "System")
         self.tabs.addTab(self.build_wifi_tab(), "Wi-Fi")
+        self.tabs.addTab(self.build_clock_tab(), "Clock")
+        self.tabs.addTab(self.build_display_tab(), "Display")
         self.tabs.addTab(self.build_diag_tab(), "Diagnostics")
         layout.addWidget(self.tabs)
 
@@ -174,7 +181,7 @@ class SettingsDialog(QDialog):
         row.addWidget(QLabel("Window:"))
         row.addWidget(self.combo_stage0_mode, 1)
         bl.addLayout(row)
-        bl.addWidget(_note("Remembered between sessions. Both programs are kept: switching does not delete anything."))
+        bl.addWidget(_note("Valid until the next restart: the station always starts with the visual blocks. Both programs are kept: switching does not delete anything."))
         row = QHBoxLayout()
         b = QPushButton("Load the full block solution")
         b.clicked.connect(self.load_full_blocks)
@@ -481,6 +488,11 @@ class SettingsDialog(QDialog):
             b = QPushButton(text)
             b.clicked.connect(lambda _=False, t=text, c=cmd: self.confirm_system(t, c))
             lay.addWidget(b)
+        b = QPushButton("Update the program now (download the newest main)")
+        b.clicked.connect(self.update_now)
+        lay.addWidget(b)
+        self.lbl_update = _note("")
+        lay.addWidget(self.lbl_update)
         b = QPushButton("Delete all saved results (reset session)")
         b.setObjectName("secondary")
         b.clicked.connect(self.delete_all_results)
@@ -543,6 +555,142 @@ class SettingsDialog(QDialog):
 
     def diag_dump(self):
         self.txt_diag.setPlainText(self.diag.dump_threads())
+
+    # ---------- clock and lesson slots ----------
+    def build_clock_tab(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        self.lbl_clock_now = QLabel("")
+        self.lbl_clock_now.setStyleSheet("font-weight: bold;")
+        lay.addWidget(self.lbl_clock_now)
+        lay.addWidget(_note("The Pi has no battery clock: without a network the time is wrong after power-up. "
+                            "It corrects itself over Wi-Fi (NTP); without internet set it by hand."))
+        from core.network_info import get_share_info
+        lay.addWidget(_note(f"Set it from a phone on the same Wi-Fi: open {get_share_info()['url']}clock, type the admin password and tap the button. "
+                            "The app also remembers the time every 5 minutes, so after a power cut it continues from there."))
+        row = QHBoxLayout()
+        self.edit_clock = QDateTimeEdit(QDateTime.currentDateTime())
+        self.edit_clock.setDisplayFormat("yyyy-MM-dd HH:mm")
+        self.edit_clock.setCalendarPopup(True)
+        row.addWidget(self.edit_clock, 1)
+        b = QPushButton("Set this time")
+        b.clicked.connect(self.clock_set)
+        row.addWidget(b)
+        lay.addLayout(row)
+        b = QPushButton("Use network time (NTP)")
+        b.setObjectName("secondary")
+        b.clicked.connect(self.clock_ntp)
+        lay.addWidget(b)
+        self.lbl_clock_status = _note("")
+        lay.addWidget(self.lbl_clock_status)
+
+        box = QGroupBox("Lesson slots (label only)")
+        bl = QVBoxLayout(box)
+        bl.addWidget(_note("Start times separated by commas, for example 08:15, 11:15, 14:15. The slot is shown next to the clock "
+                           "and written into each saved package. Files are always named by their exact time, so a changed "
+                           "schedule never renames or loses anything."))
+        row = QHBoxLayout()
+        self.edit_slots = QLineEdit(", ".join(self.main_window.lesson_slots()))
+        row.addWidget(self.edit_slots, 1)
+        row.addWidget(QLabel("length [min]:"))
+        self.spin_slot_min = QSpinBox()
+        self.spin_slot_min.setRange(30, 600)
+        self.spin_slot_min.setValue(self.main_window.lesson_minutes())
+        row.addWidget(self.spin_slot_min)
+        bl.addLayout(row)
+        b = QPushButton("Save slots")
+        b.clicked.connect(self.clock_save_slots)
+        bl.addWidget(b)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        self.clock_timer = QTimer(self)
+        self.clock_timer.timeout.connect(self.clock_refresh)
+        self.clock_timer.start(1000)
+        self.clock_refresh()
+        return page
+
+    def clock_refresh(self):
+        from datetime import datetime
+        synced = clock_model.ntp_synced()
+        state = {True: "synchronized with network time", False: "NOT synchronized (check it by hand)",
+                 None: "sync status unknown"}[synced]
+        self.lbl_clock_now.setText(f"Now: {datetime.now():%Y-%m-%d %H:%M:%S}  |  {state}")
+
+    def clock_set(self):
+        from datetime import datetime
+        dt = self.edit_clock.dateTime().toPython()
+        ok, msg = clock_model.set_time(dt if isinstance(dt, datetime) else datetime.now())
+        self.lbl_clock_status.setText("Time set." if ok else f"Failed: {msg}")
+        self.main_window.update_clock()
+
+    def clock_ntp(self):
+        ok, msg = clock_model.use_network_time()
+        self.lbl_clock_status.setText("Network time on; it syncs when the Pi is online." if ok else f"Failed: {msg}")
+        self.main_window.update_clock()
+
+    def clock_save_slots(self):
+        slots = clock_model.parse_slots(self.edit_slots.text().replace(";", ",").split(","))
+        if not slots:
+            self.lbl_clock_status.setText("No valid start times (use HH:MM).")
+            return
+        self.edit_slots.setText(", ".join(slots))
+        self.main_window.settings.set("lesson_slots", slots)
+        self.main_window.settings.set("lesson_minutes", int(self.spin_slot_min.value()))
+        self.lbl_clock_status.setText("Slots saved.")
+        self.main_window.update_clock()
+
+    # ---------- display resolution ----------
+    def build_display_tab(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        self.lbl_display_now = QLabel("")
+        self.lbl_display_now.setWordWrap(True)
+        self.lbl_display_now.setStyleSheet("font-weight: bold;")
+        lay.addWidget(self.lbl_display_now)
+        lay.addWidget(_note("At every start the app picks a resolution from the monitor's own list; when the monitor gives none "
+                            "(some DVI adapters) it uses a safe 1280x720. Pick another one here if the picture is wrong. "
+                            "A new mode is kept only if you confirm it within 15 s, so a blank screen restores itself."))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Resolution:"))
+        self.combo_display = QComboBox()
+        self.combo_display.addItem("Automatic (recommended)", "auto")
+        for n in display_model.available_names():
+            self.combo_display.addItem(n, n)
+        row.addWidget(self.combo_display, 1)
+        b = QPushButton("Apply")
+        b.clicked.connect(self.display_apply)
+        row.addWidget(b)
+        lay.addLayout(row)
+        b = QPushButton("Refresh")
+        b.setObjectName("secondary")
+        b.clicked.connect(self.display_refresh)
+        lay.addWidget(b)
+        lay.addStretch(1)
+        self.display_refresh()
+        return page
+
+    def display_refresh(self):
+        try:
+            self.lbl_display_now.setText(display_model.current_text() + f"  |  saved choice: {display_model.load_choice()}")
+        except Exception as e:
+            self.lbl_display_now.setText(f"Display info unavailable: {e}")
+
+    def display_apply(self):
+        choice = self.combo_display.currentData()
+        prev = display_model.load_choice()
+        try:
+            msg = display_model.apply_choice(choice)
+        except Exception as e:
+            self.lbl_display_now.setText(f"Failed: {e}")
+            return
+        box = QMessageBox(QMessageBox.Question, "Display", f"{msg}\n\nKeep this resolution? It reverts in 15 s.",
+                          QMessageBox.Yes | QMessageBox.No, self)
+        QTimer.singleShot(15000, box.reject)
+        if box.exec() == QMessageBox.Yes:
+            display_model.save_choice(choice)
+        else:
+            display_model.apply_choice(prev)
+        self.display_refresh()
 
     # ---------- Wi-Fi ----------
     def build_wifi_tab(self):
@@ -908,6 +1056,15 @@ class SettingsDialog(QDialog):
         if QMessageBox.question(self, "Reset settings", "Forget remembered settings and restart the app?") == QMessageBox.Yes:
             self.main_window.settings.reset()
             subprocess.Popen(["sudo", "-n", "systemctl", "restart", "lab-triangulacja"])
+
+    def update_now(self):
+        import os
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deploy", "auto_update.sh")
+        try:
+            p = subprocess.run(["/bin/bash", script], capture_output=True, text=True, timeout=60)
+            self.lbl_update.setText((p.stdout or p.stderr or "no output").strip().splitlines()[-1])
+        except (OSError, subprocess.SubprocessError) as e:
+            self.lbl_update.setText(f"Update failed: {e}")
 
     def confirm_system(self, text, cmd):
         if QMessageBox.question(self, text, f"{text}?") == QMessageBox.Yes:

@@ -58,6 +58,13 @@ SWEEP_END_DEG = 110.0             # ... to this one (clamped to SERVO_MIN/MAX_LO
 # --- Auto-calibration ---
 DEFAULT_WALL_DISTANCE_MM = 1000.0  # Wall distance measured from the lens main plane, used by auto-calibration
 
+# Stage 0 window after every start: 'blocks' (visual editor) or 'python' (code editor). The admin switch lasts until restart.
+STAGE0_DEFAULT_MODE = "blocks"
+
+# Lesson slots (start times) and length. Editable in admin > System; only used as a label, never to name or delete files.
+LESSON_SLOTS = ["08:15", "11:15", "14:15"]
+LESSON_MINUTES = 180
+
 # --- Admin access ---
 # Password for the small 'admin' button (hidden settings, calibration, shutdown). Not a secret: it only keeps
 # students out of the instructor tools on a lab station.

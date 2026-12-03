@@ -3,6 +3,7 @@ import time
 import math
 import threading
 from datetime import datetime
+from collections import deque
 import numpy as np
 try:
     from scipy.optimize import curve_fit
@@ -14,13 +15,14 @@ from PySide6.QtWidgets import (
     QPushButton, QStackedWidget, QLabel, QGroupBox, 
     QTableWidget, QTableWidgetItem, QHeaderView,
     QDoubleSpinBox, QSpinBox, QStatusBar, QCheckBox, QTabWidget,
-    QMessageBox, QTextEdit, QComboBox, QFileDialog, QButtonGroup, QApplication
+    QMessageBox, QTextEdit, QComboBox, QFileDialog, QButtonGroup, QApplication, QSizePolicy
 )
 from PySide6.QtGui import QShortcut, QKeySequence, QFont, QAction
 from PySide6.QtCore import Qt, Slot, QTimer
 
 import pyqtgraph as pg
 
+import logging
 import config
 from core.hardware_manager import HardwareManager
 from core.camera_worker import CameraWorker
@@ -30,6 +32,7 @@ from ui.widgets import CameraDisplayWidget, ParameterSlider, FloatParameterSlide
 from ui.highlighter import PythonSyntaxHighlighter
 from ui.block_editor import BlockEditor
 from core import blocks as blocks_model
+from core import clock as clock_model
 from core.diagnostics import Diagnostics
 from utils.data_logger import DataLogger
 from ui.schematic_widget import InteractiveSchematicWidget
@@ -40,6 +43,8 @@ from ui.admin_gate import request_admin_access
 from utils.settings_store import SettingsStore
 from core.share_server import ShareServer
 from core import results
+
+logger = logging.getLogger(__name__)
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -80,6 +85,8 @@ class MainWindow(QMainWindow):
         # Fitted curve state
         self.active_fit_type = None  # "linear" or "exp"
         self.active_fit_popt = None
+        self.spot_log = deque(maxlen=12000)   # (t, x_px, y_px, servo_deg): the last minutes of spot data, saved with every package
+        self.pid_log = deque(maxlen=6000)     # (t, actual_px, target_px, error_px, servo_deg) while PID runs
         self.fit_history = []   # every fit with its plot and equation, saved in the results package
         
         self.settings = SettingsStore()
@@ -91,6 +98,15 @@ class MainWindow(QMainWindow):
         self.settings_timer = QTimer(self)
         self.settings_timer.timeout.connect(self.settings.flush)
         self.settings_timer.start(1000)
+        if not clock_model.restore_last_time():   # booted offline: continue from the last remembered time, not a stale one
+            clock_model.save_last_time()
+        self.save_time_timer = QTimer(self)
+        self.save_time_timer.timeout.connect(clock_model.save_last_time)
+        self.save_time_timer.start(5 * 60 * 1000)
+        self.clock_timer = QTimer(self)
+        self.clock_timer.timeout.connect(self.update_clock)
+        self.clock_timer.start(15000)
+        self.update_clock()
         
         # Hidden diagnostics (admin > Diagnostics, Ctrl+Shift+D overlay): lag/hang monitor with a rolling log
         self.diagnostics = Diagnostics(self)
@@ -158,12 +174,30 @@ class MainWindow(QMainWindow):
         self.btn_stage4.setObjectName("exportTab")
         self.nav_group.addButton(self.btn_stage4, 4)
         nav_layout.addWidget(self.btn_stage4, 1)
+        self.lbl_clock = QPushButton("")
+        self.lbl_clock.setFlat(True)
+        self.lbl_clock.setCursor(Qt.PointingHandCursor)
+        self.lbl_clock.setToolTip("Click to set the date and time (admin password)")
+        self.lbl_clock.clicked.connect(self.set_clock_dialog)
+        self.lbl_clock.setObjectName("clockLabel")
+        self.lbl_clock.setStyleSheet("color: #9aa0a6; font-size: 11px; padding: 0 6px;")
+        self.lbl_clock.setFixedWidth(116)   # two lines: date+time, lesson / sync warning; keeps the bar narrow for 1280-wide monitors
+        nav_layout.addWidget(self.lbl_clock)
+        self.btn_save = QPushButton("save")
+        self.btn_save.setFixedWidth(64)   # default (blue) button style, like the stage buttons
+        self.btn_save.setToolTip("Save a snapshot now: plot, camera, screen, last minute of data (CSV), block diagram")
+        self.btn_save.clicked.connect(self.manual_save)
+        nav_layout.addWidget(self.btn_save)
         self.btn_admin = QPushButton("admin")
         self.btn_admin.setObjectName("adminButton")
         self.btn_admin.setFlat(True)
         self.btn_admin.setFixedWidth(54)   # tiny, far right: the stage buttons share all the other width
         self.btn_admin.clicked.connect(self.open_admin)
         nav_layout.addWidget(self.btn_admin)
+        for b in (self.btn_stage0, self.btn_stage1, self.btn_stage2, self.btn_stage3, self.btn_stage4):
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # share the width instead of forcing a wide window
+            if QApplication.primaryScreen().size().width() < 1500:       # small monitors: smaller type so the labels fit
+                b.setStyleSheet("font-size: 12px; padding: 4px 2px;")
         main_layout.addLayout(nav_layout)
         
         # Content Area (Widescreen 16:9 layout)
@@ -207,7 +241,9 @@ class MainWindow(QMainWindow):
         right_column.addWidget(self.spot_info_group)
         right_column.addWidget(self.camera_display, 1)
         
-        visual_layout.addWidget(self.schematic, 1)
+        self.camera_display.setMaximumHeight(780)   # smaller picture: the schematic needs room to keep its proportions
+        right_column.addStretch(0)
+        visual_layout.addWidget(self.schematic, 2)
         visual_layout.addLayout(right_column, 3)
         self.left_panel.addLayout(visual_layout)
         
@@ -571,7 +607,7 @@ class MainWindow(QMainWindow):
         self.update_pid_gains()
         self.update_pid_rate()
         self.update_pid_target()
-        self.set_stage0_mode(st.get('stage0_mode', 'python') == 'blocks')
+        self.set_stage0_mode(getattr(config, 'STAGE0_DEFAULT_MODE', 'blocks') == 'blocks')   # always the default after a restart
 
     def toggle_diag_overlay(self):
         on = not self.diag_overlay.isVisible()
@@ -768,15 +804,91 @@ class MainWindow(QMainWindow):
             # Restart debounce timer on every keystroke
             self.autorun_timer.start()
 
+    # --- Clock, lesson slot, manual save ---
+    def lesson_slots(self):
+        return clock_model.parse_slots(self.settings.get("lesson_slots", config.LESSON_SLOTS)) or list(clock_model.DEFAULT_SLOTS)
+
+    def lesson_minutes(self):
+        return int(self.settings.get("lesson_minutes", config.LESSON_MINUTES))
+
+    def lesson_label(self):
+        """'11:15' for the lesson slot we are in now, else ''. A label only; never used to name or delete files."""
+        sl = clock_model.slot_for(datetime.now(), self.lesson_slots(), self.lesson_minutes())
+        return sl[0] if sl else ""
+
+    def update_clock(self):
+        now = datetime.now()
+        text = now.strftime("%a %d.%m %H:%M")
+        slot = self.lesson_label()
+        synced = clock_model.ntp_synced()
+        if synced is False:
+            text += "\nclock not synced"
+            color = "#ff8a65"
+        else:
+            text += f"\nlesson {slot}" if slot else ""
+            color = "#9aa0a6"
+        self.lbl_clock.setStyleSheet(f"color: {color}; font-size: 11px; padding: 0 6px;")
+        self.lbl_clock.setText(text)
+
+    def set_clock_dialog(self):
+        """Click on the clock: pick the current date and time (the Pi has no battery clock and is usually offline)."""
+        if not request_admin_access(self):
+            return
+        from PySide6.QtWidgets import QDialog, QDateTimeEdit
+        from PySide6.QtCore import QDateTime
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Date and time")
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("Set the current date and time:"))
+        edit = QDateTimeEdit(QDateTime.currentDateTime())
+        edit.setDisplayFormat("yyyy-MM-dd HH:mm")
+        edit.setCalendarPopup(True)
+        lay.addWidget(edit)
+        row = QHBoxLayout()
+        ok, cancel = QPushButton("Set"), QPushButton("Cancel")
+        cancel.setObjectName("secondary")
+        ok.clicked.connect(dlg.accept)
+        cancel.clicked.connect(dlg.reject)
+        row.addWidget(ok)
+        row.addWidget(cancel)
+        lay.addLayout(row)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        dt = edit.dateTime().toPython()
+        done, msg = clock_model.set_time(dt)
+        if done:
+            clock_model.save_last_time()
+        else:
+            QMessageBox.warning(self, "Clock", f"Could not set the time: {msg}")
+        self.update_clock()
+
+    def manual_save(self):
+        """Save button: everything on screen plus the last minute of data, as a package next to the automatic ones."""
+        self.btn_save.setText("saving")
+        self.btn_save.setEnabled(False)
+        QApplication.processEvents()
+        try:
+            path = results.build_package(self, note="manual save", tag="zapis")
+            results.purge_old()
+            self.btn_save.setText("saved")
+            logger.info(f"Manual save: {path}")
+        except Exception as e:
+            logger.exception("Manual save failed")
+            self.btn_save.setText("failed")
+        QTimer.singleShot(2500, self._reset_save_button)
+
+    def _reset_save_button(self):
+        self.btn_save.setText("save")
+        self.btn_save.setEnabled(True)
+
     def set_stage0_mode(self, blocks):
-        """Shows the block editor (True) or the Python editor (False) in the same place; remembered across sessions."""
+        """Shows the block editor (True) or the Python editor (False) in the same place; every restart goes back to the default."""
         if self.script_runner and self.script_runner.isRunning():
             self.stop_custom_script()
         self.blocks_mode = bool(blocks)
         self.code_stack.setCurrentIndex(1 if blocks else 0)
         self.code_group.setTitle("Block Image Processing Sandbox" if blocks else "Python Image Processing Sandbox")
         self.console_group.setVisible(not blocks)   # the block editor shows its own status line
-        self.settings.set('stage0_mode', 'blocks' if blocks else 'python')
 
     def current_script_text(self):
         """Program text to run: the editor's code, or the code generated from the blocks (None if they are not valid)."""
@@ -870,7 +982,10 @@ class MainWindow(QMainWindow):
 
     @Slot(float, float, float)
     def update_spot_from_script(self, x, y, intensity):
-        if x < 0.0 or y < 0.0 or intensity <= 0.0:
+        lost = x < 0.0 or y < 0.0 or intensity <= 0.0
+        self.spot_log.append((time.time(), float("nan") if lost else x, float("nan") if lost else y,
+                              self.hardware.get_servo_angle()))
+        if lost:
             self.current_spot_x = None
             self.current_spot_y = None
             self.schematic.set_spot(None, self.camera_fov)
@@ -1127,6 +1242,7 @@ class MainWindow(QMainWindow):
 
     @Slot(float, float, float, float)
     def update_pid_plot(self, actual, target, error, new_angle):
+        self.pid_log.append((time.time(), actual if actual >= 0 else float("nan"), target, error, new_angle))
         # Only spend CPU redrawing plots if Stage 3 is currently visible
         if self.stack.currentIndex() != 3:
             return

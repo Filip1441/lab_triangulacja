@@ -190,8 +190,9 @@ def validate(program):
     """Returns (errors, warnings): errors = {node_id: message}, warnings = [messages about the program as a whole]."""
     errors = {}
     state = {"wait": False}
+    last_top = program["children"][-1] if program["children"] else None
 
-    def walk(nodes, have):
+    def walk(nodes, have, depth=0):
         have = set(have)
         for n in nodes:
             d = BLOCKS[n["t"]]
@@ -200,14 +201,21 @@ def validate(program):
                 k = missing[0]
                 errors[n["id"]] = f"'{d.title}' needs {KINDS[k][1]}: {KIND_FIX[k]}."
             if n["t"] == "wait":
+                # The loop needs exactly one 'Wait', as the very last block: it also sends the pictures to the screen.
+                if state["wait"]:
+                    errors.setdefault(n["id"], "Only one 'Wait' block is allowed: remove this one.")
+                elif depth > 0:
+                    errors.setdefault(n["id"], "'Wait' must be the last block of the whole program, outside any 'If'.")
+                elif n is not last_top:
+                    errors.setdefault(n["id"], "'Wait' must be the last block: move it to the bottom of the program.")
                 state["wait"] = True
             if d.container:
                 inner = set(have)
                 if n["t"] == "if_spot":
                     inner.add("xy")
-                walk(n["c"], inner)
+                walk(n["c"], inner, depth + 1)
                 if d.has_else:
-                    walk(n["e"], set(have))
+                    walk(n["e"], set(have), depth + 1)
             if d.gives:
                 have.add(d.gives)
                 if d.gives == "gray":
@@ -218,7 +226,7 @@ def validate(program):
     if not program["children"]:
         warnings.append("The program is empty: drag blocks from the left.")
     elif not state["wait"]:
-        warnings.append("Add a 'Wait' block: the loop needs a short pause.")
+        warnings.append("Add a 'Wait' block at the very end: the loop needs a short pause.")
     return errors, warnings
 
 

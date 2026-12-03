@@ -39,12 +39,12 @@ class ExportPage(QWidget):
         lay.setContentsMargins(12, 12, 12, 12)
 
         self.lbl_title = QLabel("")
-        self.lbl_title.setStyleSheet("font-size: 20px; font-weight: bold;")
+        self.lbl_title.setStyleSheet("font-size: 18px; font-weight: bold;")
         self.lbl_title.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.lbl_title)
 
         self.qr_row = QHBoxLayout()
-        self.qr_row.setSpacing(40)
+        self.qr_row.setSpacing(24)
         lay.addLayout(self.qr_row)
         lay.addStretch(1)
 
@@ -72,12 +72,12 @@ class ExportPage(QWidget):
     def _add_qr(self, caption, payload):
         col = QVBoxLayout()
         img = QLabel()
-        img.setPixmap(qr_pixmap(payload, 360))
+        img.setPixmap(qr_pixmap(payload, 230))   # fits three side by side on a 1280-wide monitor
         img.setAlignment(Qt.AlignCenter)
         cap = QLabel(caption)
         cap.setAlignment(Qt.AlignCenter)
         cap.setWordWrap(True)
-        cap.setStyleSheet("font-size: 16px;")
+        cap.setStyleSheet("font-size: 13px;")
         col.addWidget(img)
         col.addWidget(cap)
         self.qr_row.addLayout(col)
