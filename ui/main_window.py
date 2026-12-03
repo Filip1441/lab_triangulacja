@@ -827,7 +827,7 @@ class MainWindow(QMainWindow):
         else:
             text += f"\nlesson {slot}" if slot else ""
             color = "#9aa0a6"
-        self.lbl_clock.setStyleSheet(f"color: {color}; font-size: 11px; padding: 0 6px;")
+        self.lbl_clock.setStyleSheet(f"QPushButton{{color: {color}; font-size: 11px; padding: 0 6px; background: transparent; border: none;}}QPushButton:hover{{background: #2b2f36;}}")
         self.lbl_clock.setText(text)
 
     def set_clock_dialog(self):
