@@ -98,7 +98,8 @@ class MainWindow(QMainWindow):
         self.settings_timer = QTimer(self)
         self.settings_timer.timeout.connect(self.settings.flush)
         self.settings_timer.start(1000)
-        clock_model.restore_last_time()   # booted offline: continue from the last remembered time, not from a stale one
+        if not clock_model.restore_last_time():   # booted offline: continue from the last remembered time, not a stale one
+            clock_model.save_last_time()
         self.save_time_timer = QTimer(self)
         self.save_time_timer.timeout.connect(clock_model.save_last_time)
         self.save_time_timer.start(5 * 60 * 1000)
